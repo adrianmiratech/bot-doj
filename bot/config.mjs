@@ -18,6 +18,8 @@ export const WEB = {
   DOJ_WEB_API: 'https://doj-iota.vercel.app/api/bot.php', DOJ_PANEL_URL: 'https://doj-iota.vercel.app/manual/entrar',
   ...leerEnv(new URL('./web.env', import.meta.url)), ...deSistema(['DOJ_WEB_API', 'DOJ_WEB_TOKEN', 'DOJ_PANEL_URL']),
 };
+// La clave también vale con el nombre que usa la web (DOJ_BOT_TOKEN)
+if (!WEB.DOJ_WEB_TOKEN && process.env.DOJ_BOT_TOKEN) WEB.DOJ_WEB_TOKEN = process.env.DOJ_BOT_TOKEN;
 
 // IDs de roles y canales generados por setup.mjs
 const ids = JSON.parse(fs.readFileSync(new URL('../ids.json', import.meta.url), 'utf8'));

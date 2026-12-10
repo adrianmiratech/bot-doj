@@ -8,6 +8,7 @@ import { publicarSancion, publicarFinSancion } from '../lib/sanciones.mjs';
 import { avisarOposicion } from './oposiciones.mjs';
 import { comprobarVersionTickets } from './tickets.mjs';
 import { publicarAnuncio } from './anuncios.mjs';
+import { publicarAgenda, publicarSentencia, publicarCitacion } from './juzgado.mjs';
 
 const INTERVALO = 15_000;   // cada cuánto recoge avisos de la web (más a menudo hace que el hosting lo tome por un ataque)
 const boton = (url, txt = 'Abrir en el panel') => url ? [new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(url).setLabel(txt))] : [];
@@ -79,6 +80,11 @@ export function registrar(client, logBot) {
     async sancion_fin(d) { if (d.sancion) await publicarFinSancion(client, d.sancion, d.estado, d.por); },
     async oposicion(d, guild) { await avisarOposicion(client, guild, d); },
     async anuncio(d) { await publicarAnuncio(client, d); },
+    // Juzgado (portal web): agenda judicial (mensaje + evento de Discord) y sentencias públicas
+    async agenda(d) { await publicarAgenda(client, d.agenda, logBot); },
+    async sentencia(d) { await publicarSentencia(client, d.sentencia); },
+    async citacion(d) { await publicarCitacion(client, d.citacion); },
+    async md_juzgado(d) { await handlers.md(d); },
     // Contratación pedida desde Panel › Oposiciones
     async contratar(d, guild) {
       const miembro = await guild.members.fetch(d.discord_id).catch(() => null);

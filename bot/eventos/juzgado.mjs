@@ -154,3 +154,6 @@ export async function publicarCitacion(client, c) {
     await u?.send({ embeds: [EmbedBuilder.from(e).setTitle(`📢 Tienes una citación judicial (nº ${c.id})`)], components: botones([msg.url, 'Ver en Discord']) }).catch(() => {});
   }
 }
+
+// bot.mjs registra todo lo que hay en eventos/: este módulo no escucha eventos propios, lo usa cola.mjs.
+export function registrar() {}

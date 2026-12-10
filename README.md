@@ -24,3 +24,18 @@ DOJ_ENV=/ruta/a/datos.env node bot.mjs
 - **Bienvenida:** mensaje y rol Ciudadano a quien entra.
 
 Scripts de un solo uso en la raíz: `setup.mjs` (crea roles y canales), `mensajes.mjs` y `acceso-staff.mjs`.
+
+## Despliegue en Northflank (o cualquier Docker)
+
+El `Dockerfile` de la raíz lo construye solo. En el servicio, añade estas variables de entorno (como **secretos**):
+
+| Variable | Qué es |
+| --- | --- |
+| `DISCORD_TOKEN` | Token del bot (Developer Portal › Bot) |
+| `CLIENT_ID` | ID de la aplicación |
+| `GUILD_ID` | ID del servidor |
+| `DOJ_WEB_API` | `https://tu-web/api/bot.php` (tiene que ser una dirección pública) |
+| `DOJ_WEB_TOKEN` | Clave de Panel de mando › Ajustes › Conexión con el bot |
+| `DOJ_PANEL_URL` | `https://tu-web/manual/entrar` |
+
+No necesita puertos: es un proceso que se queda conectado a Discord. Usa **una sola instancia**: si el bot está encendido en dos sitios a la vez, se duplican los mensajes.

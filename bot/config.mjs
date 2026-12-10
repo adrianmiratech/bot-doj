@@ -1,18 +1,19 @@
 // Configuración compartida del bot DOJ | Siega Community.
 import fs from 'fs';
 
-const ENV_PATH = process.env.DOJ_ENV || 'C:/Users/Usuario/Desktop/datos.env';
-export const env = Object.fromEntries(
-  fs.readFileSync(ENV_PATH, 'utf8').split(/\r?\n/)
-    .filter(l => l.includes('=') && !l.trim().startsWith('#'))
-    .map(l => { const i = l.indexOf('='); return [l.slice(0, i).trim(), l.slice(i + 1).trim().replace(/^["']|["']$/g, '')]; })
-);
-
-// Conexión con el panel web doj-web (api/bot.php)
+// Variables: primero las del sistema (hosting como Northflank); si no están, el archivo datos.env local.
 const leerEnv = ruta => fs.existsSync(ruta) ? Object.fromEntries(fs.readFileSync(ruta, 'utf8').split(/\r?\n/)
   .filter(l => l.includes('=') && !l.trim().startsWith('#'))
-  .map(l => { const i = l.indexOf('='); return [l.slice(0, i).trim(), l.slice(i + 1).trim()]; })) : {};
-export const WEB = leerEnv(new URL('./web.env', import.meta.url));
+  .map(l => { const i = l.indexOf('='); return [l.slice(0, i).trim(), l.slice(i + 1).trim().replace(/^["']|["']$/g, '')]; })) : {};
+const deSistema = claves => Object.fromEntries(claves.filter(k => process.env[k]).map(k => [k, process.env[k]]));
+
+const ENV_PATH = process.env.DOJ_ENV || 'C:/Users/Usuario/Desktop/datos.env';
+export const env = { ...leerEnv(ENV_PATH), ...deSistema(['DISCORD_TOKEN', 'CLIENT_ID', 'GUILD_ID']) };
+for (const k of ['DISCORD_TOKEN', 'CLIENT_ID', 'GUILD_ID'])
+  if (!env[k]) { console.error(`Falta la variable ${k} (ponla en el hosting o en datos.env).`); process.exit(1); }
+
+// Conexión con el panel web doj-web (api/bot.php)
+export const WEB = { ...leerEnv(new URL('./web.env', import.meta.url)), ...deSistema(['DOJ_WEB_API', 'DOJ_WEB_TOKEN', 'DOJ_PANEL_URL']) };
 
 // IDs de roles y canales generados por setup.mjs
 const ids = JSON.parse(fs.readFileSync(new URL('../ids.json', import.meta.url), 'utf8'));

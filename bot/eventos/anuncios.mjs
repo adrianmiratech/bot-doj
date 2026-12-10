@@ -2,7 +2,7 @@
 // Todo lo que se publica, edita o borra en el canal se refleja en la web; lo que un mando publica desde la web lo envía la cola (tipo «anuncio»).
 import { Events, EmbedBuilder } from 'discord.js';
 import { env, CANAL, ROL, FIRMA } from '../config.mjs';
-import { web } from '../lib/web.mjs';
+import { webDiferida } from '../lib/web.mjs';
 
 const CANAL_ANUNCIOS = () => CANAL['📌・anuncios-internos'];
 
@@ -29,7 +29,7 @@ export async function publicarAnuncio(client, d) {
 }
 
 export function registrar(client, logBot) {
-  const sync = async (m, editado = false) => { const r = await web('anuncio_sync', { ...datos(m), editado }); if (!r.ok) logBot(`Anuncios → web: ${r.error}`); };
+  const sync = async (m, editado = false) => { const r = await webDiferida('anuncio_sync', { ...datos(m), editado }); if (!r.ok) logBot(`Anuncios → web: ${r.error}`); };
   client.once(Events.ClientReady, async () => {
     const c = await client.channels.fetch(CANAL_ANUNCIOS()).catch(() => null);
     if (!c) return logBot('No encuentro 📌・anuncios-internos');
@@ -38,5 +38,5 @@ export function registrar(client, logBot) {
   });
   client.on(Events.MessageCreate, m => { if (vale(m)) sync(m); });
   client.on(Events.MessageUpdate, async (a, m) => { if (m.partial) m = await m.fetch().catch(() => null); if (m && vale(m)) sync(m, true); });
-  client.on(Events.MessageDelete, m => { if (m.channelId === CANAL_ANUNCIOS()) web('anuncio_borrar', { msg_id: m.id }); });
+  client.on(Events.MessageDelete, m => { if (m.channelId === CANAL_ANUNCIOS()) webDiferida('anuncio_borrar', { msg_id: m.id }); });
 }

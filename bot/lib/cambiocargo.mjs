@@ -2,7 +2,7 @@
 import { SlashCommandBuilder, EmbedBuilder, MessageFlags } from 'discord.js';
 import { ROL, DEPARTAMENTOS } from '../config.mjs';
 import { CARGOS, cargosDe, cargosPermitidos, departamentoDe, ponerCargos, enviarLog, pie, esMando } from './personal.mjs';
-import { web } from './web.mjs';
+import { webDiferida } from './web.mjs';
 
 export function crear(sube) {
   const nombre = sube ? 'ascender' : 'degradar';
@@ -49,8 +49,8 @@ export function crear(sube) {
     let res;
     try { res = await ponerCargos(miembro, [...otros, cargo], `${sube ? 'Ascendido' : 'Degradado'} por ${i.user.tag}: ${motivo}`); }
     catch (e) { return i.editReply(`❌ No he podido cambiar los roles: ${e.message}`); }
-    const w = await web('rango', { discord_id: miembro.id, rango: cargo, mando: esMando(clave, cargo), por: i.user.tag, motivo });
-    const txtWeb = !w.ok ? `❌ ${w.error}` : w.cambio ? '✅ Rango actualizado en el panel' : `— ${w.motivo || 'Sin cambios'}`;
+    const w = await webDiferida('rango', { discord_id: miembro.id, rango: cargo, mando: esMando(clave, cargo), por: i.user.tag, motivo });
+    const txtWeb = !w.ok ? `❌ ${w.error}` : w.diferido ? '⏳ La web no responde: el rango se actualizará en cuanto vuelva' : w.cambio ? '✅ Rango actualizado en el panel' : `— ${w.motivo || 'Sin cambios'}`;
 
     const color = sube ? 0x3498db : 0xe67e22, icono = sube ? '⬆️' : '⬇️';
     await enviarLog(i.client, '📋・log-personal', pie(new EmbedBuilder().setColor(color).setTitle(`${icono} ${sube ? 'Ascenso' : 'Degradación'}`).setThumbnail(usuario.displayAvatarURL())

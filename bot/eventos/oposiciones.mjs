@@ -3,7 +3,7 @@
 import { Events, EmbedBuilder, ActionRowBuilder, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle,
   ButtonBuilder, ButtonStyle, MessageFlags } from 'discord.js';
 import { CANAL, ROL, DEPARTAMENTOS } from '../config.mjs';
-import { web, urlPanel } from '../lib/web.mjs';
+import { webDiferida, alEntregar, urlPanel } from '../lib/web.mjs';
 import { enviarLog, pie } from '../lib/personal.mjs';
 
 const CANAL_OPOS = '🎓・oposiciones-doj', CANAL_RRHH = '📝・rrhh-contrataciones';
@@ -70,6 +70,13 @@ export async function avisarOposicion(client, guild, d) {
 }
 
 export function registrar(client, logBot) {
+  // Oposición enviada sin web: cuando la web vuelve y la registra, se avisa en RRHH con su número y enlace
+  alEntregar('oposicion_nueva', async (resp, meta) => {
+    const c = await client.channels.fetch(CANAL[CANAL_RRHH]).catch(() => null);
+    const txt = resp.ok ? `✅ La oposición de <@${meta.usuario}> (${meta.nombre_ic}) que llegó sin conexión ya está en el panel como **#${resp.id}**.`
+      : `⚠️ La oposición de <@${meta.usuario}> (${meta.nombre_ic}) no se pudo registrar en el panel: ${resp.error}`;
+    await c?.send({ content: txt, components: resp.enlace ? [new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(resp.enlace).setLabel('Gestionar en el panel'))] : [], allowedMentions: { parse: [] } });
+  });
   client.once(Events.ClientReady, () => asegurarPanel(client, logBot));
 
   client.on(Events.InteractionCreate, async i => {
@@ -91,8 +98,10 @@ export function registrar(client, logBot) {
         await i.deferReply({ flags: MessageFlags.Ephemeral });
         const val = id => i.fields.getTextInputValue(id)?.trim() || '';
         const respuestas = Object.fromEntries(PREGUNTAS.slice(1).map(([id, label]) => [label, val(id) || '—']));
-        const r = await web('oposicion_nueva', { discord_id: i.user.id, usuario: i.user.username, nombre_ic: val('nombre_ic'), puesto: k, respuestas });
+        const r = await webDiferida('oposicion_nueva', { discord_id: i.user.id, usuario: i.user.username, nombre_ic: val('nombre_ic'), puesto: k, respuestas },
+          { nombre_ic: val('nombre_ic'), puesto: k, usuario: i.user.id });
         if (!r.ok) return i.editReply(`❌ ${r.error}`);
+        if (r.diferido) r.id = 'pendiente';   // la web no responde: se registra al volver (ver alEntregar más abajo)
         const m = await i.guild.members.fetch(i.user.id).catch(() => null);
         if (m && ROL['Aspirante DOJ']) await m.roles.add(ROL['Aspirante DOJ'], `Oposición #${r.id}`).catch(() => {});
         const e = pie(new EmbedBuilder().setColor(0x3498db).setTitle(`🎓 Nueva oposición #${r.id} · ${d.emoji} ${d.nombre}`).setThumbnail(i.user.displayAvatarURL())

@@ -1,7 +1,7 @@
 // /sancionar: registra una sanción en el panel (Sanciones) y la publica en ⚠️・sanciones-personal.
 import { SlashCommandBuilder, EmbedBuilder, MessageFlags } from 'discord.js';
 import { cargosDe, cargosPermitidos, departamentoDe, ponerCargos, esAdmin, esDireccion } from '../lib/personal.mjs';
-import { web } from '../lib/web.mjs';
+import { webDiferida } from '../lib/web.mjs';
 import { embedSancion, publicarSancion } from '../lib/sanciones.mjs';
 
 export const TIPOS = { advertencia: 'Advertencia verbal', apercibimiento: 'Apercibimiento por escrito', suspension: 'Suspensión de empleo', expulsion: 'Expulsión del DOJ' };
@@ -32,15 +32,19 @@ export async function execute(i) {
   if (tipo === 'expulsion' && !esAdmin(i.member) && !esDireccion(i.member)) return error('La expulsión solo la puede poner la dirección.');
 
   await i.deferReply({ flags: MessageFlags.Ephemeral });
-  const w = await web('sancion', { discord_id: miembro.id, usuario: usuario.username, nombre: miembro.displayName, tipo, motivo, dias, por: i.user.tag });
+  const w = await webDiferida('sancion', { discord_id: miembro.id, usuario: usuario.username, nombre: miembro.displayName, tipo, motivo, dias, por: i.user.tag });
   if (!w.ok) return i.editReply(`❌ La web no ha guardado la sanción: ${w.error}. No se ha aplicado nada.`);
 
-  let extra = '';
+  if (w.diferido) {   // la web no responde: se aplica ya en Discord y se registra en la web cuando vuelva
+    w.id = 'pendiente';
+    if (tipo === 'suspension') w.hasta = new Date(Date.now() + Math.max(1, Math.min(365, dias || 7)) * 864e5).toISOString().slice(0, 19).replace('T', ' ');
+  }
+  let extra = w.diferido ? '\n⏳ La web no responde: la sanción se registrará en el panel en cuanto vuelva.' : '';
   if (tipo === 'expulsion') {
     try { await ponerCargos(miembro, [], `Expulsión por ${i.user.tag}: ${motivo}`, { quitarTodoDOJ: true, extraDar: ['Ciudadano'] }); extra = '\nRoles del DOJ retirados.'; }
     catch (e) { extra = `\n⚠️ No he podido quitarle los roles: ${e.message}`; }
   }
   const sancion = { id: w.id, tipo, tipo_txt: TIPOS[tipo], motivo, por: i.user.tag, hasta: w.hasta, nombre: miembro.displayName, discord_id: miembro.id, estado: 'activa' };
   const md = await publicarSancion(i.client, sancion, { miembro, porUsuario: i.user, anteriores: w.anteriores, conCuenta: w.con_cuenta });
-  await i.editReply(`✅ Sanción #${w.id} registrada: **${TIPOS[tipo]}** a ${miembro}.` + (w.anteriores ? `\nℹ️ Tiene ${w.anteriores} sanción(es) anterior(es).` : '') + extra + (md ? '' : '\nℹ️ Tiene los MD cerrados.'));
+  await i.editReply(`✅ Sanción ${w.diferido ? '(pendiente de la web)' : `#${w.id}`} registrada: **${TIPOS[tipo]}** a ${miembro}.` + (w.anteriores ? `\nℹ️ Tiene ${w.anteriores} sanción(es) anterior(es).` : '') + extra + (md ? '' : '\nℹ️ Tiene los MD cerrados.'));
 }

@@ -13,7 +13,11 @@ for (const k of ['DISCORD_TOKEN', 'CLIENT_ID', 'GUILD_ID'])
   if (!env[k]) { console.error(`Falta la variable ${k} (ponla en el hosting o en datos.env).`); process.exit(1); }
 
 // Conexión con el panel web doj-web (api/bot.php)
-export const WEB = { ...leerEnv(new URL('./web.env', import.meta.url)), ...deSistema(['DOJ_WEB_API', 'DOJ_WEB_TOKEN', 'DOJ_PANEL_URL']) };
+// (sin variables se usa la web publicada en Vercel; la clave DOJ_WEB_TOKEN sí hay que ponerla)
+export const WEB = {
+  DOJ_WEB_API: 'https://doj-iota.vercel.app/api/bot.php', DOJ_PANEL_URL: 'https://doj-iota.vercel.app/manual/entrar',
+  ...leerEnv(new URL('./web.env', import.meta.url)), ...deSistema(['DOJ_WEB_API', 'DOJ_WEB_TOKEN', 'DOJ_PANEL_URL']),
+};
 
 // IDs de roles y canales generados por setup.mjs
 const ids = JSON.parse(fs.readFileSync(new URL('../ids.json', import.meta.url), 'utf8'));

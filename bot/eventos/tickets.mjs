@@ -4,7 +4,7 @@
 import { Events, EmbedBuilder, ActionRowBuilder, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle,
   ButtonBuilder, ButtonStyle, ChannelType, PermissionFlagsBits as PF, MessageFlags } from 'discord.js';
 import { env, FIRMA } from '../config.mjs';
-import { web } from '../lib/web.mjs';
+import { web, webDiferida, completarPendiente, alEntregar } from '../lib/web.mjs';
 
 const N_CATEGORIA = '🎫 TICKETS', N_PANEL = '🎫・abrir-ticket', N_LOG = '📋・log-tickets';
 const CAT_ATENCION = '🧾 ATENCIÓN CIUDADANA', CAT_LOGS = '📋 LOGS';
@@ -22,6 +22,20 @@ async function cargarConfig() {
   if (!r.ok) throw new Error(`No pude leer los tipos de ticket de la web: ${r.error}`);
   cfg = r.config; version = r.version;
 }
+/** Id del ticket para la web: el número real, o una referencia a su alta si sigue en el buzón (abierto sin web). */
+const idTicket = t => String(t).startsWith('pend-') ? { $ref: String(t).slice(5) } : Number(t);
+
+// Cuando la web vuelve y registra un ticket abierto sin conexión: número definitivo en el canal y aviso
+alEntregar('ticket_abrir', async (resp, meta) => {
+  const canal = meta.canal_id ? await clientRef?.channels.fetch(meta.canal_id).catch(() => null) : null;
+  if (!canal) return;
+  if (!resp.ok) return canal.send(`⚠️ El panel web no ha aceptado este ticket: ${resp.error}. Sigue abierto en Discord, pero no consta en el panel.`);
+  const num = String(resp.id).padStart(4, '0');
+  await webDiferida('ticket_canal', { id: resp.id, canal_id: canal.id });
+  await canal.setTopic((canal.topic || '').replace(/ticket:pend-[\w-]+/, `ticket:${resp.id}`)).catch(() => {});
+  await canal.setName(canal.name.replace(/^ticket-p[0-9a-f]{4}/i, `ticket-${num}`)).catch(() => {});
+  await canal.send(`✅ El panel web ha vuelto: este ticket queda registrado como **#${num}**.`);
+});
 const rolPorNombre = (guild, n) => guild.roles.cache.find(r => r.name === n);
 const tipo = clave => cfg?.tipos.find(t => t.clave === clave);
 const pie = e => e.setFooter({ text: FIRMA }).setTimestamp();
@@ -174,22 +188,26 @@ export function registrar(client, logBot) {
         if (!t) return i.reply({ content: '❌ Ese tipo de ticket ya no existe.', flags: MessageFlags.Ephemeral });
         await i.deferReply({ flags: MessageFlags.Ephemeral });
         const asunto = i.fields.getTextInputValue('asunto').trim(), desc = i.fields.getTextInputValue('descripcion').trim();
-        const r = await web('ticket_abrir', { discord_id: i.user.id, usuario: i.user.username, tipo: t.clave, asunto, descripcion: desc });
+        // Si la web no responde, el ticket se abre igual con número provisional y se registra al volver
+        const r = await webDiferida('ticket_abrir', { discord_id: i.user.id, usuario: i.user.username, tipo: t.clave, asunto, descripcion: desc });
         if (!r.ok) return i.editReply(`❌ ${r.error}`);
+        if (r.diferido) r.id = `pend-${r.idem}`;
         const roles = [...new Set([...(cfg.siempre ?? []), ...t.roles])].map(n => rolPorNombre(i.guild, n)).filter(Boolean);
-        const num = String(r.id).padStart(4, '0');
+        const num = r.diferido ? `P${r.idem.slice(0, 4)}` : String(r.id).padStart(4, '0');
         const canal = await i.guild.channels.create({
           name: `ticket-${num}-${i.user.username}`.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 90), type: ChannelType.GuildText, parent: ids.cat,
           topic: `ticket:${r.id}|tipo:${t.clave}|user:${i.user.id}`,
           permissionOverwrites: [{ id: i.guild.id, deny: [PF.ViewChannel] }, { id: i.user.id, allow: VER },
             { id: client.user.id, allow: [...VER, PF.ManageChannels, PF.ManageMessages] }, ...roles.map(x => ({ id: x.id, allow: VER }))],
         });
-        await web('ticket_canal', { id: r.id, canal_id: canal.id });
+        if (r.diferido) completarPendiente(r.idem, { canal_id: canal.id });
+        else await webDiferida('ticket_canal', { id: r.id, canal_id: canal.id });
         const atienden = t.roles.map(n => rolPorNombre(i.guild, n)).filter(Boolean);
         await canal.send({
           content: `${i.user} ${atienden.map(x => `${x}`).join(' ')}`,
           embeds: [pie(new EmbedBuilder().setColor(0xd4ac0d).setTitle(`🎫 Ticket #${num} · ${t.emoji} ${t.nombre}`).setDescription(cfg.bienvenida)
-            .addFields({ name: 'Asunto', value: asunto }, { name: 'Descripción', value: desc.slice(0, 1024) }, { name: 'Abierto por', value: `${i.user} \`${i.user.tag}\``, inline: true }))],
+            .addFields({ name: 'Asunto', value: asunto }, { name: 'Descripción', value: desc.slice(0, 1024) }, { name: 'Abierto por', value: `${i.user} \`${i.user.tag}\``, inline: true },
+              ...(r.diferido ? [{ name: '⏳ Número provisional', value: 'El panel web no responde ahora mismo. El ticket funciona con normalidad y se registrará con su número definitivo en cuanto vuelva.' }] : [])))],
           components: [new ActionRowBuilder().addComponents(
             new ButtonBuilder().setCustomId('tk:reclamar').setLabel('Atender').setEmoji('🙋').setStyle(ButtonStyle.Primary),
             new ButtonBuilder().setCustomId('tk:cerrar').setLabel('Cerrar ticket').setEmoji('🔒').setStyle(ButtonStyle.Danger))],
@@ -204,7 +222,7 @@ export function registrar(client, logBot) {
       // 3) Atender (reclamar)
       if (i.isButton() && i.customId === 'tk:reclamar') {
         if (!esStaff(i.member, d.tipo) || i.user.id === d.user) return i.reply({ content: '❌ Solo el personal que lleva este tipo de ticket puede atenderlo.', flags: MessageFlags.Ephemeral });
-        await web('ticket_reclamar', { id: d.ticket, por: i.user.tag });
+        await webDiferida('ticket_reclamar', { id: idTicket(d.ticket), por: i.user.tag });
         const fila = ActionRowBuilder.from(i.message.components[0]);
         fila.components[0].setDisabled(true).setLabel(`Atiende ${i.member.displayName}`.slice(0, 80));
         await i.update({ components: [fila] });
@@ -220,10 +238,10 @@ export function registrar(client, logBot) {
         const motivo = i.fields.getTextInputValue('motivo')?.trim() || '';
         await i.reply({ embeds: [new EmbedBuilder().setColor(0xe74c3c).setDescription(`🔒 ${i.user} cierra el ticket. Guardando la conversación…`)] });
         const tr = await transcribir(i.channel);
-        const r = await web('ticket_cerrar', { id: d.ticket, por: i.user.tag, motivo, transcripcion: tr });
-        const num = String(d.ticket).padStart(4, '0'), t = tipo(d.tipo);
+        const r = await webDiferida('ticket_cerrar', { id: idTicket(d.ticket), por: i.user.tag, motivo, transcripcion: tr });
+        const num = String(d.ticket).startsWith('pend-') ? `P${d.ticket.slice(5, 9)}` : String(d.ticket).padStart(4, '0'), t = tipo(d.tipo);
         const e = new EmbedBuilder().setColor(0xe74c3c).setTitle(`🔒 Ticket #${num} cerrado`)
-          .setDescription(`${t ? `${t.emoji} ${t.nombre}` : d.tipo} · abierto por <@${d.user}> · cerrado por ${i.user}\n${tr.length} mensajes` + (motivo ? `\n**Motivo:** ${motivo}` : '') + (r.ok ? '' : `\n⚠️ No se pudo guardar en la web: ${r.error}`)).setTimestamp();
+          .setDescription(`${t ? `${t.emoji} ${t.nombre}` : d.tipo} · abierto por <@${d.user}> · cerrado por ${i.user}\n${tr.length} mensajes` + (motivo ? `\n**Motivo:** ${motivo}` : '') + (!r.ok ? `\n⚠️ No se pudo guardar en la web: ${r.error}` : r.diferido ? '\n⏳ La web no responde: la conversación queda guardada en el bot y se subirá al panel en cuanto vuelva.' : '')).setTimestamp();
         const botones = r.ok && r.enlace ? [new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(r.enlace).setLabel('Ver conversación'))] : [];
         const log = await client.channels.fetch(ids.log).catch(() => null);
         await log?.send({ embeds: [e], components: botones, allowedMentions: { parse: [] } });

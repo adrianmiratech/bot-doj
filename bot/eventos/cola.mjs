@@ -2,14 +2,14 @@
 // (denuncias, exámenes, cambios de rango/estado hechos en la web, sanciones, oposiciones, contrataciones).
 import { Events, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import { env, DEPARTAMENTOS, CANAL } from '../config.mjs';
-import { web, setUrlWeb, urlPanel } from '../lib/web.mjs';
-import { cargosDe, departamentoDe, ponerCargos, enviarLog, pie, roles, contratar } from '../lib/personal.mjs';
+import { web, webDiferida, setUrlWeb, urlPanel, setLogger, alCambiarConexion, estadoWeb } from '../lib/web.mjs';
+import { cargosDe, departamentoDe, ponerCargos, enviarLog, pie, roles, contratar, setClientePersonal } from '../lib/personal.mjs';
 import { publicarSancion, publicarFinSancion } from '../lib/sanciones.mjs';
 import { avisarOposicion } from './oposiciones.mjs';
 import { comprobarVersionTickets } from './tickets.mjs';
 import { publicarAnuncio } from './anuncios.mjs';
 
-const INTERVALO = 10_000;
+const INTERVALO = 15_000;   // cada cuánto recoge avisos de la web (más a menudo hace que el hosting lo tome por un ataque)
 const boton = (url, txt = 'Abrir en el panel') => url ? [new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(url).setLabel(txt))] : [];
 
 export function registrar(client, logBot) {
@@ -82,7 +82,7 @@ export function registrar(client, logBot) {
     // Contratación pedida desde Panel › Oposiciones
     async contratar(d, guild) {
       const miembro = await guild.members.fetch(d.discord_id).catch(() => null);
-      const fin = async (ok, error) => web('contratado', { oposicion_id: d.oposicion_id, ok, error });
+      const fin = async (ok, error) => webDiferida('contratado', { oposicion_id: d.oposicion_id, ok, error });
       if (!miembro) { await fin(false, 'No está en el servidor de Discord'); throw new Error('Opositor no está en el servidor'); }
       if (!DEPARTAMENTOS[d.departamento]?.cargos.includes(d.cargo)) { await fin(false, 'Cargo no válido'); throw new Error('Cargo no válido'); }
       const porUsuario = d.por_discord_id ? await client.users.fetch(d.por_discord_id).catch(() => null) : null;
@@ -98,10 +98,11 @@ export function registrar(client, logBot) {
     try {
       const r = await web('cola');
       if (!r.ok) {
-        if (!avisadoCaida) { avisadoCaida = true; await logBot(`No llego al panel web: ${r.error}. Seguiré intentándolo.`); }
+        if (!avisadoCaida && r.sinWeb) avisadoCaida = true;   // el aviso lo da alCambiarConexion
+        else if (!avisadoCaida) { avisadoCaida = true; await logBot(`No llego al panel web: ${r.error}. Seguiré intentándolo.`); }
         return;
       }
-      if (avisadoCaida) { avisadoCaida = false; console.log('Conexión con la web recuperada'); }
+      avisadoCaida = false;
       if (!configEnviada) await enviarConfig().catch(e => logBot(`Configuración: ${e.message}`));
       setUrlWeb(r.url);
       comprobarVersionTickets(r.ticket_version);
@@ -111,12 +112,21 @@ export function registrar(client, logBot) {
           if (!handlers[it.tipo]) throw new Error(`Tipo desconocido: ${it.tipo}`);
           await handlers[it.tipo](it.datos, guild);
         } catch (e) {
-          await web('cola_hecho', { id: it.id, error: e.message });
+          await webDiferida('cola_hecho', { id: it.id, error: e.message });
           if (!['MD cerrados'].includes(e.message)) await logBot(`Aviso de la web #${it.id} (${it.tipo}): ${e.message}`);
         }
       }
     } finally { ocupado = false; }
   }
+
+  setLogger(logBot);
+  setClientePersonal(client);
+  // Modo sin web: el bot sigue funcionando y avisa en el log cuando la web cae y cuando vuelve
+  alCambiarConexion('caida', motivo => logBot(`⚠️ Sin conexión con el panel web (${motivo}). El bot sigue funcionando: tickets, sanciones, bajas, rangos y anuncios se guardan y se subirán solos cuando vuelva.`));
+  alCambiarConexion('vuelta', desde => {
+    const min = Math.round((Date.now() - desde) / 60000), p = estadoWeb().pendientes;
+    logBot(`✅ Panel web de nuevo disponible tras ${min} min sin conexión.` + (p ? ` Subiendo ${p} cambio(s) pendiente(s)…` : ''));
+  });
 
   client.once(Events.ClientReady, async () => {
     await enviarConfig();

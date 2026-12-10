@@ -2,7 +2,7 @@
 // la sincronización con la web y las contrataciones pedidas desde el panel.
 import { EmbedBuilder, PermissionFlagsBits } from 'discord.js';
 import { ROL, CANAL, FIRMA, DEPARTAMENTOS, ROLES_A_QUITAR, SIN_PANEL } from '../config.mjs';
-import { web, urlPanel } from './web.mjs';
+import { webDiferida, alEntregar, urlPanel } from './web.mjs';
 
 export const esAdmin = m => m.permissions.has(PermissionFlagsBits.Administrator) || ['Administración DOJ', 'Encargado DOJ'].some(n => ROL[n] && m.roles.cache.has(ROL[n]));
 export const esDireccion = m => m.roles.cache.has(ROL['Dirección DOJ']);
@@ -77,12 +77,13 @@ export async function contratar({ miembro, clave, cargo, nombreIC, obs, porTexto
   if (nombreIC) await miembro.setNickname(nombreIC.slice(0, 32), motivo).catch(() => { avisoApodo = 'No he podido cambiarle el apodo (¿es el dueño del servidor?).'; });
 
   let panel = null;
-  if (!SIN_PANEL.includes(cargo)) panel = await web('contratar', {
+  if (!SIN_PANEL.includes(cargo)) panel = await webDiferida('contratar', {
     discord_id: miembro.id, usuario: miembro.user.username, personaje: nombreIC || miembro.displayName,
     rango: cargo, mando: esMando(clave, cargo), por: porTexto,
-  });
+  }, { discord_id: miembro.id, cargo, departamento: d.nombre });
   const textoPanel = !panel ? 'No aplica para este cargo'
     : !panel.ok ? `❌ ${panel.error}`
+    : panel.diferido ? '⏳ La web no responde: el acceso se creará en cuanto vuelva y le llegará por MD'
     : { creada: `🆕 Cuenta creada · usuario \`${panel.usuario}\``, vinculada: `🔗 Cuenta existente vinculada · usuario \`${panel.usuario}\``, actualizada: `✅ Ya tenía cuenta · rango actualizado` }[panel.resultado];
 
   const embed = pie(new EmbedBuilder().setColor(0x2ecc71).setTitle('📥 Nueva contratación').setThumbnail(miembro.user.displayAvatarURL())
@@ -106,8 +107,28 @@ export async function contratar({ miembro, clave, cargo, nombreIC, obs, porTexto
   const credenciales = panel?.ok && panel.pin
     ? `🌐 Panel: ${urlPanel()}\n👤 Usuario: \`${panel.usuario}\`\n🔑 PIN: ||\`${panel.pin}\`||\nPuedes entrar también con el botón «Entrar con Discord» si está activado.` : null;
   if (credenciales) dm.addFields({ name: 'Tu acceso al panel del DOJ', value: credenciales });
+  else if (panel?.diferido) dm.addFields({ name: 'Panel del DOJ', value: 'Tu acceso al panel se está preparando: te llegará por MD en cuanto esté listo.' });
   else if (panel?.ok) dm.addFields({ name: 'Panel del DOJ', value: `Tu cuenta \`${panel.usuario}\` ya está activa con tu nuevo rango.\n🌐 ${urlPanel()}` });
   const mdOk = await miembro.send({ embeds: [dm] }).then(() => true).catch(() => false);
 
   return { ok: true, panel, textoPanel, credenciales, mdOk, logOk, avisoApodo, ...res };
 }
+
+// Contratación hecha sin web: cuando la web vuelve y crea/vincula la cuenta, se mandan los datos de acceso por MD
+let clienteRef = null;
+export const setClientePersonal = c => { clienteRef = c; };
+alEntregar('contratar', async (resp, meta) => {
+  const u = clienteRef && await clienteRef.users.fetch(meta.discord_id).catch(() => null);
+  if (!resp.ok) {
+    await enviarLog(clienteRef, '📋・log-personal', pie(new EmbedBuilder().setColor(0xe74c3c).setTitle('⚠️ Acceso al panel no creado')
+      .setDescription(`La contratación de <@${meta.discord_id}> como **${meta.cargo}** se hizo sin conexión y la web no ha creado su acceso: ${resp.error}`)));
+    return;
+  }
+  const dm = pie(new EmbedBuilder().setColor(0xd4ac0d).setTitle('🌐 Tu acceso al panel del DOJ')
+    .setDescription(resp.pin
+      ? `🌐 Panel: ${urlPanel()}\n👤 Usuario: \`${resp.usuario}\`\n🔑 PIN: ||\`${resp.pin}\`||\nPuedes entrar también con el botón «Entrar con Discord» si está activado.`
+      : `Tu cuenta \`${resp.usuario}\` ya está activa como **${meta.cargo}**.\n🌐 ${urlPanel()}`));
+  await u?.send({ embeds: [dm] }).catch(() => {});
+  await enviarLog(clienteRef, '📋・log-personal', pie(new EmbedBuilder().setColor(0x2ecc71)
+    .setDescription(`🌐 La web ha vuelto: acceso al panel de <@${meta.discord_id}> (${meta.cargo}) ${resp.resultado === 'creada' ? 'creado' : 'actualizado'} · usuario \`${resp.usuario}\`.`)));
+});

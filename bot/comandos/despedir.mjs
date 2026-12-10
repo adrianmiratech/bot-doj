@@ -2,7 +2,7 @@
 import { SlashCommandBuilder, EmbedBuilder, MessageFlags } from 'discord.js';
 import { DEPARTAMENTOS } from '../config.mjs';
 import { cargosDe, cargosPermitidos, departamentoDe, ponerCargos, enviarLog, pie, roles } from '../lib/personal.mjs';
-import { web } from '../lib/web.mjs';
+import { webDiferida } from '../lib/web.mjs';
 
 export const data = new SlashCommandBuilder()
   .setName('despedir')
@@ -31,8 +31,8 @@ export async function execute(i) {
   let res;
   try { res = await ponerCargos(miembro, [], `${tipo} por ${i.user.tag}: ${motivo}`, { quitarTodoDOJ: true, extraDar: ['Ciudadano'] }); }
   catch (e) { return i.editReply(`❌ No he podido quitar los roles: ${e.message}`); }
-  const w = await web('baja', { discord_id: miembro.id, motivo: `${tipo}: ${motivo}`, por: i.user.tag });
-  const txtWeb = !w.ok ? `❌ ${w.error}` : w.cambio ? `🔒 Cuenta \`${w.usuario}\` suspendida (no se borra nada)` : '— No tenía cuenta activa';
+  const w = await webDiferida('baja', { discord_id: miembro.id, motivo: `${tipo}: ${motivo}`, por: i.user.tag });
+  const txtWeb = !w.ok ? `❌ ${w.error}` : w.diferido ? '⏳ La web no responde: se suspenderá la cuenta en cuanto vuelva' : w.cambio ? `🔒 Cuenta \`${w.usuario}\` suspendida (no se borra nada)` : '— No tenía cuenta activa';
 
   const deps = [...new Set(cargos.map(departamentoDe))].map(k => `${DEPARTAMENTOS[k].emoji} ${DEPARTAMENTOS[k].nombre}`).join(', ');
   await enviarLog(i.client, '📋・log-personal', pie(new EmbedBuilder().setColor(0xe74c3c).setTitle(`📤 ${tipo}`).setThumbnail(usuario.displayAvatarURL())

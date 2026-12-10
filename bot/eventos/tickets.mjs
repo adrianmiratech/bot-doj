@@ -108,9 +108,25 @@ async function publicarPanel() {
   if (ya) await ya.edit(mensajePanel()); else await c.send(mensajePanel());
 }
 
+/** Prepara canales, menú y solicitudes. Si la web no responde, la cola lo reintenta al volver la conexión. */
+let arrancando = false;
+async function arrancarTickets() {
+  if (arrancando) return; arrancando = true;
+  try {
+    await cargarConfig();
+    const g = await clientRef.guilds.fetch(env.GUILD_ID);
+    await asegurarCanales(g);
+    await publicarPanel();
+    await prepararSolicitudes(g);
+    console.log('Tickets preparados');
+  } catch (e) { cfg = null; logRef?.(`Tickets al arrancar: ${e.message || e}`); }
+  finally { arrancando = false; }
+}
+
 /** La llama la cola cada 10 s: si los tipos han cambiado en la web, actualiza el menú. */
 export async function comprobarVersionTickets(v) {
-  if (!v || !cfg || v === version) return;
+  if (!cfg) return arrancarTickets();   // no se pudo arrancar antes (web caída): se reintenta
+  if (!v || v === version) return;
   try { await cargarConfig(); await publicarPanel(); await prepararSolicitudes(await clientRef.guilds.fetch(env.GUILD_ID)); console.log('Menú de tickets actualizado'); }
   catch (e) { logRef?.(`Tickets: ${e.message}`); }
 }
@@ -133,15 +149,7 @@ async function transcribir(canal) {
 
 export function registrar(client, logBot) {
   clientRef = client; logRef = logBot;
-  client.once(Events.ClientReady, async () => {
-    try {
-      await cargarConfig();
-      const g = await client.guilds.fetch(env.GUILD_ID);
-      await asegurarCanales(g);
-      await publicarPanel();
-      await prepararSolicitudes(g);
-    } catch (e) { logBot(`Tickets al arrancar: ${e.stack || e}`); }
-  });
+  client.once(Events.ClientReady, () => arrancarTickets());
 
   client.on(Events.InteractionCreate, async i => {
     if (!i.customId?.startsWith('tk:') || i.guildId !== env.GUILD_ID) return;

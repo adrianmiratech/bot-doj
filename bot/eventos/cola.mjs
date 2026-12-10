@@ -13,7 +13,7 @@ const INTERVALO = 10_000;
 const boton = (url, txt = 'Abrir en el panel') => url ? [new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(url).setLabel(txt))] : [];
 
 export function registrar(client, logBot) {
-  let ocupado = false, avisadoCaida = false;
+  let ocupado = false, avisadoCaida = false, configEnviada = false;
 
   async function enviarConfig() {
     const deps = Object.fromEntries(Object.entries(DEPARTAMENTOS).map(([k, d]) => [k, { nombre: d.nombre, emoji: d.emoji, cargos: d.cargos, oposiciones: !!d.oposiciones }]));
@@ -21,6 +21,7 @@ export function registrar(client, logBot) {
     const roles = g.roles.cache.filter(r => r.id !== g.id && !r.managed && !r.name.startsWith('━')).sort((a, b) => b.position - a.position).map(r => r.name);
     const r = await web('config', { departamentos: deps, roles });
     if (!r.ok) return logBot(`No he podido enviar la configuración a la web: ${r.error}`);
+    configEnviada = true;
     setUrlWeb(r.url);
     if (r.cargos_sin_rango?.length) console.log('Cargos sin rango en la web (no tendrán acceso al panel):', r.cargos_sin_rango.join(', '));
   }
@@ -101,6 +102,7 @@ export function registrar(client, logBot) {
         return;
       }
       if (avisadoCaida) { avisadoCaida = false; console.log('Conexión con la web recuperada'); }
+      if (!configEnviada) await enviarConfig().catch(e => logBot(`Configuración: ${e.message}`));
       setUrlWeb(r.url);
       comprobarVersionTickets(r.ticket_version);
       const guild = await client.guilds.fetch(env.GUILD_ID);
